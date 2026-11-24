@@ -1,0 +1,58 @@
+# LabPass
+
+Portal pendaftaran akses lab untuk menyimpan profil mahasiswa, dokumen, foto, dan video. Server Go menyajikan dashboard, mengelola SQLite, dan mengenkripsi setiap berkas dengan AES-GCM, DES-CBC, serta RC4 untuk perbandingan praktikum.
+
+## Menjalankan portal
+
+Gunakan Go 1.24 atau lebih baru. Dari root repositori, jalankan
+
+```sh
+go run ./cmd/labpass
+```
+
+Buka [LabPass di localhost](http://127.0.0.1:5001). Akun baru dapat dibuat melalui **Daftar akun**. Untuk mengambil foto atau merekam video tanpa audio, izinkan akses kamera, periksa pratinjau, lalu pilih **Simpan**. Kamera browser memerlukan localhost atau HTTPS. Unggahan biasa dan hasil kamera dibatasi hingga 100 MiB.
+
+Pada setiap baris berkas, pilih algoritma dan gunakan **Unduh file asli** untuk mengambil hasil dekripsi yang telah diverifikasi, atau **Unduh file terenkripsi (.enc)** untuk mendapatkan salinan LAC1 yang tersimpan di disk. Kunci dekripsi tetap di server. DES dan RC4 disertakan untuk praktikum.
+
+## Menggunakan data lama
+
+Hentikan server Flask. Salin `labaccess.db` beserta seluruh direktori `blobs` sebagai satu cadangan. Arahkan versi Go ke direktori salinan untuk menguji perpindahan.
+
+```sh
+go run ./cmd/labpass -data-dir ./salinan-labpass
+```
+
+Portal menambahkan tabel metrik dan benchmark saat pertama kali dibuka. Pemilik akun login kembali dengan kata sandi lama. Berkas historis tetap dihitung dan dapat diunduh. Waktu enkripsi dan ukuran yang belum pernah dicatat ditandai di halaman analitik. Gunakan cadangan sebelum migrasi jika perlu kembali ke aplikasi lama.
+
+## Analitik dan retensi
+
+**Analitik → Aktivitas saya** menampilkan jumlah berkas per sumber, ukuran asli, ukuran seluruh salinan, dan rata-rata waktu enkripsi aktual per algoritma untuk akun yang masuk.
+
+**Jalankan benchmark** menguji modul kriptografi Go pada data sintetis. Mode Cepat memakai ukuran 1 KiB, 100 KiB, dan 1 MiB dengan tiga pengulangan. Mode Lengkap menambahkan 10, 50, dan 100 MiB dengan sepuluh pengulangan. Grafik dan tabel memakai median setelah satu pemanasan. Satu pengukuran berjalan pada satu waktu. Hasil terakhir tersimpan di SQLite dan dapat dilihat oleh pengguna yang sudah masuk.
+
+Untuk membersihkan data yang masa aksesnya telah lewat, jalankan perintah berikut dari penjadwal harian dengan direktori data yang sama seperti server.
+
+```sh
+go run ./cmd/labpass cleanup -data-dir ./salinan-labpass
+```
+
+Direktori data default adalah direktori kerja. Binary yang dibuat dengan `go build -o labpass ./cmd/labpass` juga mendukung subperintah `cleanup`. Untuk terminasi HTTPS di reverse proxy, set `LABPASS_SECURE_COOKIES=1`.
+
+## Pengujian
+
+```sh
+go test ./...
+```
+
+Tes integrasi membuka salinan database dan blob sintetis yang dibuat oleh Flask di `cmd/labpass/testdata/python-portal.zip`. Untuk menyertakan pengukuran lengkap hingga 100 MiB, set `LABPASS_TEST_FULL=1` sebelum menjalankan `go test -count=1 -timeout 30m ./...`.
+
+Tes kamera dan dashboard tersedia di `tests/browser/camera.cjs`. Siapkan Node.js, Playwright Core, browser Chromium, dan binary hasil build. Set `LABPASS_BIN` dan `CHROMIUM_BIN` ke path absolut binary masing-masing. Jika Playwright Core dipasang di luar pencarian modul Node, set `PLAYWRIGHT_CORE` ke direktori paket tersebut. Jalankan `node tests/browser/camera.cjs`. Tes memakai kamera virtual dan direktori data sementara.
+
+Kode Flask dan tes Python terdahulu tersimpan di `legacy/python`. Hasil pengukuran Python terdahulu ada di `bench/results`.
+
+## Anggota kelompok
+
+1. Uwais Ahmad                      (5025241103)
+2. Nyoman Surya Hutama Andyartha    (5025241093)
+3. Willy Dava Nugraha               (5025241090)
+4. Bramantya Saputra                (5025241098)
