@@ -251,7 +251,7 @@ func TestCSRFSessionAndBenchmark(t *testing.T) {
 		var data struct{ Run, Last *runInfo }
 		check(t, json.Unmarshal(b.get("/analytics/data", 200), &data))
 		if data.Run.State == "done" {
-			if data.Last == nil || data.Last.Result.Samples != 3 || len(data.Last.Result.Rows) != 30 || data.Run.Progress != 100 {
+			if data.Last == nil || data.Last.Result.Samples != 3 || len(data.Last.Result.Rows) != 24 || data.Run.Progress != 100 {
 				t.Fatal(data)
 			}
 			break
@@ -276,7 +276,7 @@ func TestFullBenchmark(t *testing.T) {
 	var progress int
 	result, err := benchmark("full", func(p int) error { progress = p; return nil })
 	check(t, err)
-	if progress != 100 || result.Samples != 10 || len(result.Rows) != 57 ||
+	if progress != 100 || result.Samples != 10 || len(result.Rows) != 48 ||
 		result.Rows[len(result.Rows)-1].Bytes != lac.MaxSize {
 		t.Fatal("incomplete full benchmark")
 	}

@@ -95,7 +95,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelector("#file-count")?.textContent==="3");
     await page.getByRole("button",{name:"Jalankan benchmark"}).click();
     await page.waitForSelector("#results:not([hidden])",{timeout:120000});
-    assert.equal(await page.locator("#chart .metric-bar").count(),4);
+    assert.equal(await page.locator("#chart svg polyline").count(),8);
     await page.locator("#size").selectOption(String(1<<20));
     assert.ok(await page.locator("#cipher-table").innerText().then(t=>t.includes("AES-CBC")));
     await page.reload();await page.waitForSelector("#results:not([hidden])");

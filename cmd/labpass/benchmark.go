@@ -14,10 +14,11 @@ import (
 )
 
 type measurement struct {
-	Operation                  string
-	Cipher                     string
-	Bytes, Overhead            int
-	Milliseconds, MiBPerSecond float64
+	Operation                                string
+	Cipher                                   string
+	Bytes, Overhead                          int
+	Milliseconds, MiBPerSecond               float64
+	SlowestMiBPerSecond, FastestMiBPerSecond float64
 }
 type benchResult struct {
 	Samples int
@@ -30,61 +31,63 @@ func benchSizes(mode string) ([]int, int) {
 	}
 	return []int{1024, 100 * 1024, 1 << 20, 10 << 20, 50 << 20, 100 << 20}, 10
 }
-func measure(samples int, op func() error) (float64, error) {
-	if err := op(); err != nil {
-		return 0, err
-	} // warm-up, excluded from median
-	times := make([]float64, samples)
-	for i := range times {
+
+// Calibrate a batch before sampling so short operations span several clock ticks.
+func measure(samples int, op func() error) ([]float64, error) {
+	batch := 1
+	timed := func() (time.Duration, error) {
 		start := time.Now()
-		if err := op(); err != nil {
-			return 0, err
+		for i := 0; i < batch; i++ {
+			if err := op(); err != nil {
+				return 0, err
+			}
 		}
-		times[i] = float64(time.Since(start).Nanoseconds()) / 1e6
+		return time.Since(start), nil
+	}
+	for {
+		elapsed, err := timed()
+		if err != nil {
+			return nil, err
+		}
+		if elapsed >= 5*time.Millisecond {
+			break
+		}
+		batch *= 2
+	}
+	times := make([]float64, samples)
+	for i := 0; i < samples; {
+		elapsed, err := timed()
+		if err != nil {
+			return nil, err
+		}
+		if elapsed < time.Millisecond {
+			batch *= 2
+			continue
+		}
+		times[i] = float64(elapsed.Nanoseconds()) / 1e6 / float64(batch)
+		i++
 	}
 	slices.Sort(times)
-	mid := len(times) / 2
-	if len(times)%2 != 0 {
-		return times[mid], nil
-	}
-	return (times[mid-1] + times[mid]) / 2, nil
+	return times, nil
 }
 func benchmark(mode string, progress func(int) error) (benchResult, error) {
 	sizes, n := benchSizes(mode)
 	result := benchResult{Samples: n}
-	total := 3 + len(sizes)*9
+	total := len(sizes) * 8
 	add := func(op, name string, size, extra int, fn func() error) error {
-		ms, err := measure(n, fn)
+		times, err := measure(n, fn)
 		if err != nil {
 			return err
 		}
-		row := measurement{Operation: op, Cipher: name, Bytes: size, Overhead: extra, Milliseconds: ms}
-		if size > 0 && ms > 0 {
-			row.MiBPerSecond = float64(size) / (1 << 20) / (ms / 1000)
-		}
+		mid := len(times) / 2
+		ms := (times[mid] + times[(len(times)-1)/2]) / 2
+		mib := float64(size) / (1 << 20)
+		row := measurement{Operation: op, Cipher: name, Bytes: size, Overhead: extra, Milliseconds: ms,
+			MiBPerSecond: mib * 1000 / ms, FastestMiBPerSecond: mib * 1000 / times[0], SlowestMiBPerSecond: mib * 1000 / times[len(times)-1]}
 		result.Rows = append(result.Rows, row)
 		return progress(len(result.Rows) * 100 / total)
 	}
-	salt := lac.Random(16)
-	_, kek := lac.Derive("labpass-benchmark", salt)
 	secret := lac.Random(32)
-	ctx := lac.Context{User: "benchmark", Item: "synthetic", Cipher: "aes-gcm"}
-	wrapped, err := lac.Wrap(kek, secret, ctx)
-	if err != nil {
-		return result, err
-	}
-	for _, v := range []struct {
-		name string
-		fn   func() error
-	}{
-		{"derive_keys", func() error { lac.Derive("labpass-benchmark", salt); return nil }},
-		{"wrap_secret", func() error { _, err := lac.Wrap(kek, secret, ctx); return err }},
-		{"unwrap_secret", func() error { _, err := lac.Unwrap(kek, wrapped, ctx); return err }},
-	} {
-		if err = add(v.name, "", 0, 0, v.fn); err != nil {
-			return result, err
-		}
-	}
 	for _, size := range sizes {
 		plain := lac.Random(size)
 		for _, name := range []string{"aes-gcm", "des-cbc", "rc4", "aes-cbc"} {
@@ -109,17 +112,7 @@ func benchmark(mode string, progress func(int) error) (benchResult, error) {
 				return result, err
 			}
 		}
-		if err = add("upload_x3", "", size, 0, func() error {
-			for _, name := range lac.AppCiphers {
-				_, _, err := seal(kek, plain, lac.Context{User: "benchmark", Item: "synthetic", Cipher: name})
-				if err != nil {
-					return err
-				}
-			}
-			return nil
-		}); err != nil {
-			return result, err
-		}
+
 	}
 	return result, nil
 }
@@ -191,6 +184,7 @@ func (s *server) finishBenchmark(mode string, run int64) {
 	}
 	if err != nil {
 		state = "failed"
+		fmt.Printf("Benchmark gagal: %v\n", err)
 	}
 	_, err = s.db.Exec("UPDATE benchmark_runs SET state=?,finished=?,result=? WHERE id=? AND state='running'", state, time.Now().UTC().Format(time.RFC3339), string(output), run)
 	if err != nil {

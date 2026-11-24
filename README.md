@@ -10,7 +10,12 @@ Gunakan Go 1.24 atau lebih baru. Dari root repositori, jalankan
 go run ./cmd/labpass
 ```
 
-Buka [LabPass di localhost](http://127.0.0.1:5001). Akun baru dapat dibuat melalui **Daftar akun**. Untuk mengambil foto atau merekam video tanpa audio, izinkan akses kamera, periksa pratinjau, lalu pilih **Simpan**. Kamera browser memerlukan localhost atau HTTPS. Unggahan biasa dan hasil kamera dibatasi hingga 100 MiB.
+Buka [LabPass di localhost](http://127.0.0.1:5001). Jika port 5001 sudah dipakai dan menunjukkan error port sedang digunakan, maka jalankan command berikut lalu sesuaikan port berdasarkan output terminal. 
+```sh
+go run ./cmd/labpass -addr 127.0.0.1:0
+```
+
+Akun baru dapat dibuat melalui **Daftar akun**. Untuk mengambil foto atau merekam video tanpa audio, izinkan akses kamera, periksa pratinjau, lalu pilih **Simpan**. Kamera browser memerlukan localhost atau HTTPS. Unggahan biasa dan hasil kamera dibatasi hingga 100 MiB.
 
 Pada setiap baris berkas, pilih algoritma dan gunakan **Unduh file asli** untuk mengambil hasil dekripsi yang telah diverifikasi, atau **Unduh file terenkripsi (.enc)** untuk mendapatkan salinan LAC1 yang tersimpan di disk. Kunci dekripsi tetap di server. DES dan RC4 disertakan untuk praktikum.
 
