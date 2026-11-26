@@ -55,93 +55,33 @@ function svgNode(parent, tag, attrs, text) {
   parent.append(node);
   return node;
 }
-function throughputCharts(rows, sizes) {
-  const target = el("chart"), legend = el("legend");
-  target.replaceChildren();
-  legend.replaceChildren();
-  for (const [key,label] of Object.entries(seriesLabels)) {
-    const entry = document.createElement("span");
-    entry.style.borderColor = colors[key];
-    entry.textContent = label;
-    legend.append(entry);
-  }
-  const peak = Math.max(1,...rows.map(r => r.FastestMiBPerSecond || r.MiBPerSecond));
-  const unit = 10 ** Math.floor(Math.log10(peak));
-  const ceiling = Math.ceil(peak/unit)*unit;
-  const x = size => 65 + sizes.indexOf(size)*375/Math.max(1,sizes.length-1);
-  const y = rate => 205 - rate*170/ceiling;
-  for (const [op,label] of [["encrypt","Enkripsi"],["decrypt","Dekripsi"]]) {
-    const panel = document.createElement("div");
-    target.append(panel);
-    const title = document.createElement("h3");
-    title.textContent = label;
-    panel.append(title);
-    const svg = svgNode(panel,"svg",{viewBox:"0 0 475 255",role:"img","aria-label":label+" menurut ukuran berkas, dalam MiB/s"});
-    svgNode(svg,"text",{x:4,y:18},"MiB/s");
-    for(let i=0;i<=4;i++) {
-      const tick = ceiling*i/4;
-      svgNode(svg,"line",{x1:58,x2:443,y1:y(tick),y2:y(tick),stroke:"#d6dfda"});
-      svgNode(svg,"text",{x:52,y:y(tick)+4,"text-anchor":"end"},fmt(tick));
-    }
-    for(const size of sizes) svgNode(svg,"text",{x:x(size),y:225,"text-anchor":"middle"},bytes(size));
-    svgNode(svg,"text",{x:250,y:249,"text-anchor":"middle"},"Ukuran berkas");
-    for(const [key,color] of Object.entries(colors)) {
-      const points = rows.filter(r => r.Operation===op && r.Cipher===key && r.MiBPerSecond>0).sort((a,b)=>a.Bytes-b.Bytes);
-      svgNode(svg,"polyline",{points:points.map(r=>x(r.Bytes)+","+y(r.MiBPerSecond)).join(" "),fill:"none",stroke:color,"stroke-width":2.5,"stroke-dasharray":key==="aes-cbc"?"6 4":"none"});
-      for(const r of points) {
-        const px=x(r.Bytes);
-        if(r.SlowestMiBPerSecond>0 && r.FastestMiBPerSecond>0) {
-          const low=y(r.SlowestMiBPerSecond),high=y(r.FastestMiBPerSecond);
-          svgNode(svg,"path",{d:"M"+px+" "+low+"V"+high+" m-4 0h8 M"+(px-4)+" "+low+"h8",stroke:color,fill:"none"});
-        }
-        const dot=svgNode(svg,"circle",{cx:px,cy:y(r.MiBPerSecond),r:3.5,fill:color});
-        svgNode(dot,"title",{},seriesLabels[key]+" · "+bytes(r.Bytes)+" · "+fmt(r.MiBPerSecond)+" MiB/s");
-      }
-    }
-  }
-  el("range-note").textContent=rows.some(r=>!r.FastestMiBPerSecond)?"Hasil lama hanya menyimpan median. Jalankan benchmark lagi untuk melihat rentang pengulangan.":"";
+function scatter(points){
+ const svg=svgNode(el("chart"),"svg",{viewBox:"0 0 720 300",role:"img","aria-label":"Kecepatan enkripsi per berkas"});
+ const measured=points.filter(p=>p.NS>0);
+ const rate=p=>p.Original*1e9/1048576/p.NS;
+ const maxX=Math.max(1,...measured.map(p=>p.Original));
+ const maxY=Math.max(1,...measured.map(rate));
+ for(let i=0;i<=4;i++){
+  const y=235-i*48,x=85+i*145;
+  svgNode(svg,"line",{x1:85,x2:665,y1:y,y2:y,stroke:"#ddd"});
+  svgNode(svg,"text",{x:77,y:y+4,"text-anchor":"end"},fmt(maxY*i/4));
+  svgNode(svg,"text",{x,y:258,"text-anchor":"middle"},bytes(Math.round(maxX*i/4)));
+ }
+ svgNode(svg,"text",{x:10,y:25},"MiB/s");svgNode(svg,"text",{x:315,y:288},"Ukuran berkas");
+ for(const [cipher,color] of Object.entries(colors)){
+  if(cipher==="aes-cbc")continue;
+  const label=document.createElement("span");label.textContent=names[cipher];label.style.borderColor=color;el("legend").append(label);
+ }
+ for(const p of measured){
+  const dot=svgNode(svg,"circle",{cx:85+580*p.Original/maxX,cy:235-192*rate(p)/maxY,r:5,fill:colors[p.Cipher],tabindex:0});
+  const desc=p.Name+" · "+bytes(p.Original)+" · "+names[p.Cipher]+" · "+fmt(p.NS/1000,3)+" µs · "+fmt(rate(p))+" MiB/s";
+  svgNode(dot,"title",{},desc);dot.setAttribute("aria-label",desc);
+ }
+ table(el("points"),["Berkas","Algoritma","Ukuran asli","Kecepatan"],points.map(p=>[p.Name,names[p.Cipher],p.Original?bytes(p.Original):"Belum tersedia",p.NS>0?fmt(rate(p))+" MiB/s":p.Original?"Belum terukur":"Waktu enkripsi belum tersedia"]));
 }
-let lastID = 0;
-function results(last) {
-  if (!last?.Result || lastID === last.ID) return;
-  lastID = last.ID;
-  el("results").hidden = false;
-  const result = last.Result;
-  el("run-meta").textContent = new Date(last.Finished).toLocaleString("id-ID") + " Â· " + (last.Mode === "quick" ? "Cepat" : "Lengkap") + " Â· median " + result.Samples + " pengulangan";
-  const cipherRows = result.Rows.filter(r => ["encrypt","decrypt"].includes(r.Operation));
-  const sizes = [...new Set(cipherRows.map(r => r.Bytes))].sort((a,b)=>a-b);
-  throughputCharts(cipherRows,sizes);
-  el("size").replaceChildren(...sizes.map(s => new Option(bytes(s), s)));
-  function draw() {
-    const size = Number(el("size").value);
-    const rows = result.Rows.filter(r => r.Bytes === size);
-    const enc = rows.filter(r => r.Operation === "encrypt");
-    const fastest = op => rows.filter(r=>r.Operation===op && r.Cipher!=="aes-cbc" && r.MiBPerSecond>0).sort((a,b)=>b.MiBPerSecond-a.MiBPerSecond)[0];
-    const describe = op => {const r=fastest(op); return r ? names[r.Cipher]+" ("+fmt(r.MiBPerSecond)+" MiB/s)" : "belum terukur";};
-    el("winner").textContent="Tercepat di antara tiga algoritma aplikasi pada "+bytes(size)+": enkripsi "+describe("encrypt")+", dekripsi "+describe("decrypt")+".";
-    table(el("cipher-table"), ["Algoritma","Enkripsi (MiB/s)","Dekripsi (MiB/s)","Tambahan ukuran"], enc.map(r => [names[r.Cipher],fmt(r.MiBPerSecond),fmt(rows.find(d => d.Cipher === r.Cipher && d.Operation === "decrypt").MiBPerSecond),bytes(r.Overhead)]));
-
-  }
-  el("size").onchange = draw;
-  draw();
+async function refresh(){
+ const r=await fetch("/analytics/data");if(r.redirected){location.assign(r.url);return;}
+ if(!r.ok)throw Error("Analitik gagal dimuat.");
+ const data=await r.json();activity(data.activity);scatter(data.points);
 }
-async function refresh() {
-  try {
-    const response = await fetch("/analytics/data", {headers:{Accept:"application/json"}});
-    if (response.redirected) { location.assign(response.url); return; }
-    if (!response.ok) throw Error("Analitik gagal dimuat.");
-    const data = await response.json();
-    activity(data.activity);
-    results(data.last);
-    const job = data.run;
-    const running = job?.State === "running";
-    el("benchmark").querySelector("button").disabled = running;
-    el("progress").hidden = !running;
-    el("progress").value = job?.Progress || 0;
-    const states = {running:"Pengukuran sedang berjalan",done:"Pengukuran selesai",failed:"Pengukuran gagal",interrupted:"Pengukuran terhenti saat server dimulai ulang"};
-    el("run-status").textContent = job ? states[job.State] + (running ? " Â· " + job.Progress + "%" : "") : "Belum ada benchmark.";
-    el("analytics-error").textContent = "";
-    if (running) setTimeout(refresh, 1200);
-  } catch (error) { el("analytics-error").textContent = error.message + " Muat ulang untuk mencoba lagi."; }
-}
-refresh();
+refresh().catch(e=>el("analytics-error").textContent=e.message);

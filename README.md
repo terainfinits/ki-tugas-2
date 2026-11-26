@@ -33,7 +33,7 @@ Portal menambahkan tabel metrik dan benchmark saat pertama kali dibuka. Pemilik 
 
 **Analitik → Aktivitas saya** menampilkan jumlah berkas per sumber, ukuran asli, ukuran seluruh salinan, dan rata-rata waktu enkripsi aktual per algoritma untuk akun yang masuk.
 
-**Jalankan benchmark** menguji modul kriptografi Go pada data sintetis. Mode Cepat memakai ukuran 1 KiB, 100 KiB, dan 1 MiB dengan tiga pengulangan. Mode Lengkap menambahkan 10, 50, dan 100 MiB dengan sepuluh pengulangan. Grafik dan tabel memakai median setelah satu pemanasan. Satu pengukuran berjalan pada satu waktu. Hasil terakhir tersimpan di SQLite dan dapat dilihat oleh pengguna yang sudah masuk.
+Grafik menampilkan kecepatan enkripsi aktual per berkas dan algoritma. Pada dashboard, buka Statistik atau Lihat & bandingkan untuk memeriksa setiap salinan.
 
 Untuk membersihkan data yang masa aksesnya telah lewat, jalankan perintah berikut dari penjadwal harian dengan direktori data yang sama seperti server.
 
@@ -49,7 +49,7 @@ Direktori data default adalah direktori kerja. Binary yang dibuat dengan `go bui
 go test ./...
 ```
 
-Tes integrasi membuka salinan database dan blob sintetis yang dibuat oleh Flask di `cmd/labpass/testdata/python-portal.zip`. Untuk menyertakan pengukuran lengkap hingga 100 MiB, set `LABPASS_TEST_FULL=1` sebelum menjalankan `go test -count=1 -timeout 30m ./...`.
+Tes integrasi membuka salinan database dan blob sintetis yang dibuat oleh Flask di `cmd/labpass/testdata/python-portal.zip`. 
 
 Tes kamera dan dashboard tersedia di `tests/browser/camera.cjs`. Siapkan Node.js, Playwright Core, browser Chromium, dan binary hasil build. Set `LABPASS_BIN` dan `CHROMIUM_BIN` ke path absolut binary masing-masing. Jika Playwright Core dipasang di luar pencarian modul Node, set `PLAYWRIGHT_CORE` ke direktori paket tersebut. Jalankan `node tests/browser/camera.cjs`. Tes memakai kamera virtual dan direktori data sementara.
 

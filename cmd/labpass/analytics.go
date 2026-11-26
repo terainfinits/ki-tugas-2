@@ -3,16 +3,10 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
+
 	"net/http"
 )
 
-type runInfo struct {
-	ID                             int
-	Mode, Started, Finished, State string
-	Progress                       int
-	Result                         *benchResult `json:",omitempty"`
-}
 type activity struct {
 	Files, Measured, OriginalBytes, EncryptedBytes int64
 	Sources                                        map[string]int
@@ -65,43 +59,46 @@ func (s *server) activity(user string) (activity, error) {
 	})
 	return a, err
 }
-func scanRun(row *sql.Row) (*runInfo, error) {
-	var run runInfo
-	var raw string
-	err := row.Scan(&run.ID, &run.Mode, &run.Started, &run.Finished, &run.State, &run.Progress, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if raw != "" {
-		if err = json.Unmarshal([]byte(raw), &run.Result); err != nil {
-			return nil, err
-		}
-	}
-	return &run, nil
-}
 func (s *server) analytics(w http.ResponseWriter, r *http.Request, u identity) error {
 	return s.render(w, r, "analytics", page{"User": u.User})
 }
 func (s *server) analyticsData(w http.ResponseWriter, r *http.Request, u identity) error {
-	if _, err := s.db.Exec(expireJobs); err != nil {
-		return err
-	}
 	a, err := s.activity(u.User)
 	if err != nil {
 		return err
 	}
-	const cols = "SELECT id,mode,started,COALESCE(finished,''),state,progress,"
-	run, err := scanRun(s.db.QueryRow(cols + "'' FROM benchmark_runs ORDER BY id DESC LIMIT 1"))
+	rows, err := s.db.Query("SELECT i.id,c.cipher,COALESCE(m.original_bytes,0),COALESCE(cm.encrypted_bytes,0),COALESCE(cm.encrypt_ns,0) FROM items i JOIN copies c ON c.item_id=i.id LEFT JOIN item_metrics m ON m.item_id=i.id LEFT JOIN copy_metrics cm ON cm.copy_id=c.id WHERE i.user_id=? ORDER BY i.id,c.cipher", u.User)
 	if err != nil {
 		return err
 	}
-	last, err := scanRun(s.db.QueryRow(cols + "result FROM benchmark_runs WHERE state='done' ORDER BY id DESC LIMIT 1"))
-	if err != nil {
+	defer rows.Close()
+	type point struct {
+		ID, Name, Cipher        string
+		Original, Encrypted, NS int64
+	}
+	points := []point{}
+	names := map[string]string{}
+	for rows.Next() {
+		var pt point
+		if err = rows.Scan(&pt.ID, &pt.Cipher, &pt.Original, &pt.Encrypted, &pt.NS); err != nil {
+			return err
+		}
+		points = append(points, pt)
+	}
+	if err = rows.Err(); err != nil {
 		return err
+	}
+	for i, pt := range points {
+		if _, ok := names[pt.ID]; !ok {
+			m, e := metadata(s.db, u, pt.ID, "aes-gcm")
+			if e != nil {
+				names[pt.ID] = pt.ID
+			} else {
+				names[pt.ID] = m.Filename
+			}
+		}
+		points[i].Name = names[pt.ID]
 	}
 	w.Header().Set("Content-Type", "application/json")
-	return json.NewEncoder(w).Encode(map[string]any{"activity": a, "run": run, "last": last})
+	return json.NewEncoder(w).Encode(map[string]any{"activity": a, "points": points})
 }

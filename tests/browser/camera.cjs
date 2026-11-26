@@ -26,7 +26,15 @@ async function main() {
     await page.locator("[name=age_confirmed]").check();
     await page.locator("[name=consent]").check();
     await page.getByRole("button",{name:"Daftar"}).click();
+    await page.waitForURL("**/login");
     await page.locator("[name=username]").fill("camera.tester");
+    const passField=page.locator("[name=password]");
+    await passField.fill("salah");
+    await page.getByRole("button",{name:"Lihat Kata sandi"}).click();
+    assert.equal(await passField.getAttribute("type"),"text");
+    await page.getByRole("button",{name:"Masuk"}).click();
+    await page.locator("#form-error").filter({hasText:"salah"}).waitFor();
+    assert.equal(await passField.inputValue(),"salah");
     await page.locator("[name=password]").fill("pass-browser-fixture");
     await page.getByRole("button",{name:"Masuk"}).click();
     await page.waitForURL("**/dashboard");
@@ -53,6 +61,29 @@ async function main() {
     await page.locator("#save").click();
     await page.waitForFunction(() => document.querySelectorAll("[data-item]").length === 2);
 
+    for(const [filename,selector] of [["photo-","#original img"],["video-","#original video"]]){
+      const mediaRow=page.locator("[data-item]").filter({hasText:filename});
+      await mediaRow.getByRole("link",{name:"Lihat & bandingkan"}).click();
+      await page.locator(selector).waitFor();
+      if(filename==="photo-"){
+        await page.waitForFunction(()=>document.querySelectorAll(".payload-image").length===3 && [...document.querySelectorAll(".payload-image")].every(img=>img.complete && img.naturalWidth===1024));
+        const heights=await page.locator(".payload-image").evaluateAll(images=>images.map(img=>img.naturalHeight));
+        assert.equal(new Set(heights).size,1);
+      }else{assert.equal(await page.locator(".payload-image").count(),0);await page.getByText(/Sampel payload/).first().waitFor();}
+      await page.getByRole("link",{name:"Berkas saya"}).click();
+    }
+    const noJS=await browser.newContext({javaScriptEnabled:false});
+    const fallback=await noJS.newPage();
+    await fallback.goto(origin+"/register");
+    await fallback.locator("[name=username]").fill("camera.tester");
+    for(const field of ["password","password_confirm"])await fallback.locator("[name="+field+"]").fill("duplicate-password");
+    for(const field of ["age_confirmed","consent"])await fallback.locator("[name="+field+"]").check();
+    await fallback.getByRole("button",{name:"Daftar"}).click();
+    await fallback.locator("#form-error").filter({hasText:"sudah digunakan"}).waitFor();
+    assert.equal(await fallback.locator("[name=username]").inputValue(),"camera.tester");
+    assert.ok(await fallback.locator("[name=consent]").isChecked());
+    assert.equal(await fallback.locator("[name=password]").inputValue(),"");
+    await noJS.close();
     const denied = await browser.newContext({storageState:await context.storageState()});
     const cdp = await denied.newCDPSession(await denied.newPage());
     const {targetInfo} = await cdp.send("Target.getTargetInfo");
@@ -93,14 +124,22 @@ async function main() {
 
     await page.getByRole("link",{name:"Analitik"}).click();
     await page.waitForFunction(() => document.querySelector("#file-count")?.textContent==="3");
-    await page.getByRole("button",{name:"Jalankan benchmark"}).click();
-    await page.waitForSelector("#results:not([hidden])",{timeout:120000});
-    assert.equal(await page.locator("#chart svg polyline").count(),8);
-    await page.locator("#size").selectOption(String(1<<20));
-    assert.ok(await page.locator("#cipher-table").innerText().then(t=>t.includes("AES-CBC")));
-    await page.reload();await page.waitForSelector("#results:not([hidden])");
+    await page.waitForSelector("#points tbody tr");
+    const pointData=(await (await context.request.get(origin+"/analytics/data")).json()).points;
+    assert.equal(pointData.length,9);
+    assert.equal(await page.locator("#chart svg circle").count(),pointData.filter(p=>p.NS>0).length);
+    await page.getByRole("link",{name:"Berkas saya"}).click();
+    const textRow=page.locator("[data-item]").filter({hasText:"report.txt"});
+    await textRow.locator("[data-stats]").hover();
+    await textRow.locator(".file-stats p").first().waitFor();
+    assert.equal(await textRow.locator(".file-stats p").count(),3);
+    await textRow.getByRole("link",{name:"Lihat & bandingkan"}).click();
+    await page.getByText("Ketiga salinan berbeda.",{exact:false}).waitFor();
+    await page.locator("#original pre").waitFor();
+    assert.equal(await page.locator("#original pre").textContent(),original.toString());
+    assert.equal(await page.locator("article").count(),3);
     assert.deepEqual(pageErrors,[]);
-    console.log("Browser OK: photo, retake, cancellation, video, permission denial, upload limit, both downloads, private metrics and persisted quick benchmark.");
+    console.log("Browser OK: photo, retake, cancellation, video, permission denial, upload limit, both downloads, private metrics and per-file statistics and comparison.");
   } finally {
     if (browser) await browser.close();
     if (server.exitCode===null) {const ended=once(server,"exit");server.kill();await ended;}

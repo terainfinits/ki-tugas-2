@@ -7,7 +7,7 @@
     <title>
       {{if eq .View "analytics"}}Analitik{{else if eq .View "dashboard"}}Berkas saya{{else}}Akun{{end}} Â· LabPass</title>
     <link rel="stylesheet" href="/assets/portal.css">
-  </head>
+  <script defer src="/assets/forms.js"></script></head>
   <body>
     <header>
       <div class="bar">
@@ -25,7 +25,7 @@
         {{end}}</div>
     </header>
     <main>
-      {{if eq .View "dashboard"}}{{template "dashboard" .}}{{else if eq .View "analytics"}}{{template "analytics" .}}{{else}}{{template "account" .}}{{end}}</main>
+      {{if eq .View "dashboard"}}{{template "dashboard" .}}{{else if eq .View "inspect"}}{{template "inspect" .}}{{else if eq .View "analytics"}}{{template "analytics" .}}{{else}}{{template "account" .}}{{end}}</main>
   </body>
 </html>
 {{end}}
@@ -33,13 +33,13 @@
 <input type="hidden" name="csrf_token" value="{{.CSRF}}">
 {{end}}
 {{define "account"}}
-<section class="account panel">
+<section class="account panel"><p id="form-error" role="alert">{{.Error}}</p>
   {{if eq .View "login"}}
   <h1>Masuk</h1>
   <p>Akses berkas pendaftaran laboratorium.</p>
   <form method="post">
     {{template "csrf" .}}
-    <label>Nama pengguna<input name="username" autocomplete="username" required>
+    <label>Nama pengguna<input value="{{.Username}}" name="username" autocomplete="username" required>
     </label>
     <label>Kata sandi<input name="password" type="password" autocomplete="current-password" required>
     </label>
@@ -50,18 +50,18 @@
   <h1>Daftar akun</h1>
   <form method="post">
     {{template "csrf" .}}
-    <label>Nama pengguna<input name="username" required minlength="3" maxlength="32" autocomplete="username">
+    <label>Nama pengguna<input value="{{.Username}}" name="username" required minlength="3" maxlength="32" autocomplete="username">
     </label>
-    <small>Gunakan nama samaran tanpa nama asli atau NRP.</small>
+    <small>Gunakan 3–32 huruf kecil, angka, titik, garis bawah, atau tanda hubung. Hindari 10 angka berurutan. Kata sandi minimal 12 karakter dan konfirmasi harus cocok.</small>
     <label>Kata sandi<input name="password" type="password" minlength="12" autocomplete="new-password" required>
     </label>
     <label>Konfirmasi kata sandi<input name="password_confirm" type="password" minlength="12" autocomplete="new-password" required>
     </label>
     <p>Untuk pendaftaran akses lab, portal menyimpan nama, NRP, telepon, email, KTM, KRS, persetujuan tata tertib, serta foto atau video wajah dalam bentuk terenkripsi. Data wajah digunakan untuk pendaftaran ulang pada sistem pintu lab. Data dihapus setelah masa akses berakhir atau saat persetujuan ditarik. Untuk akses tanpa biometrik, hubungi asisten lab.</p>
     <label class="check">
-      <input name="age_confirmed" type="checkbox" value="yes" required>Saya berusia 18 tahun atau lebih.</label>
+      <input {{if .Age}}checked{{end}} name="age_confirmed" type="checkbox" value="yes" required>Saya berusia 18 tahun atau lebih.</label>
     <label class="check">
-      <input name="consent" type="checkbox" value="yes" required>Saya menyetujui pemrosesan data di atas.</label>
+      <input {{if .Consent}}checked{{end}} name="consent" type="checkbox" value="yes" required>Saya menyetujui pemrosesan data di atas.</label>
     <button class="primary">Daftar</button>
   </form>
   <a href="/login">Kembali ke halaman masuk</a>
@@ -80,7 +80,7 @@
     <button class="primary">Simpan profil</button>
   </form>
   <div class="actions">
-    <a href="/change-password">Ganti kata sandi</a>
+    {{if .Profile.name}}<form method="get" action="/profile/encrypted"><label>Algoritma <select name="cipher"><option>aes-gcm</option><option>des-cbc</option><option>rc4</option></select></label><button>Unduh profil terenkripsi</button></form>{{else}}<p>Simpan profil untuk mengunduh salinan terenkripsi.</p>{{end}}<a href="/change-password">Ganti kata sandi</a>
     <a href="/withdraw-consent">Tarik persetujuan</a>
   </div>
   {{else if eq .View "change-password"}}

@@ -24,42 +24,4 @@
   <h3>Waktu enkripsi aktual</h3>
   <div id="activity-table">
   </div>
-</section>
-<section class="panel">
-  <h2>Benchmark kriptografi</h2>
-  <p>Ukur performa server dengan data sintetis. Mode lengkap menguji hingga 100 MiB per berkas.</p>
-  <form method="post" action="/analytics/benchmark" id="benchmark">
-    {{template "csrf" .}}
-    <div class="actions">
-      <label>Mode <select name="mode">
-          <option value="quick">Cepat · 3 pengulangan</option>
-          <option value="full">Lengkap · 10 pengulangan</option>
-        </select>
-      </label>
-      <button class="primary">Jalankan benchmark</button>
-    </div>
-  </form>
-  <p id="run-status" role="status">
-  </p>
-  <progress id="progress" max="100" value="0" hidden>
-  </progress>
-  <div id="results" hidden>
-    <h3>Hasil pengukuran terakhir</h3>
-    <p id="run-meta">
-    </p>
-    <p>Semakin tinggi garis, semakin banyak data yang diproses per detik. Titik menunjukkan median. Garis vertikal menunjukkan rentang pengulangan paling lambat hingga paling cepat.</p>
-    <div id="legend"></div>
-    <div id="chart"></div>
-    <p id="range-note"></p>
-    <label>Detail ukuran berkas <select id="size"></select></label>
-    <p id="winner"></p>
-    <div id="cipher-table">
-    </div>
-
-  </div>
-</section>
-<p id="analytics-error" role="alert">
-</p>
-<script defer src="/assets/analytics.js">
-</script>
-{{end}}
+</section><section class="panel"><h2>Kecepatan enkripsi tiap unggahan</h2><p>Sumbu X menunjukkan ukuran asli, sumbu Y menunjukkan MiB/s. Titik lebih tinggi berarti lebih cepat.</p><div id="legend"></div><div id="chart"></div><div id="points"></div></section><p id="analytics-error" role="alert"></p><script defer src="/assets/analytics.js"></script>{{end}}

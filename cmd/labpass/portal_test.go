@@ -3,6 +3,9 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -116,6 +119,26 @@ func TestPythonMigrationAndDownloads(t *testing.T) {
 	}
 	other.post("/register", "/register", url.Values{"username": {"other.student"}, "password": {oldPass}, "password_confirm": {oldPass}, "consent": {"yes"}, "age_confirmed": {"yes"}}, 303)
 	other.login("other.student", oldPass, 303)
+	other.get("/inspect/"+item, 404)
+	other.get("/profile/encrypted?cipher=aes-gcm", 404)
+	inspection := string(owner.get("/inspect/"+item, 200))
+	for _, cipher := range lac.AppCiphers {
+		var expected []byte
+		check(t, s.db.QueryRow("SELECT blob FROM records WHERE user_id=? AND record_id='profile' AND cipher=?", user, cipher).Scan(&expected))
+		if !bytes.Equal(expected, owner.get("/profile/encrypted?cipher="+cipher, 200)) {
+			t.Fatal("profile export differs from SQLite")
+		}
+		blob := owner.get("/download/"+item+"/"+cipher+"/encrypted", 200)
+		h := sha256.Sum256(blob)
+		start := 29
+		if cipher == "des-cbc" {
+			start += 8
+		}
+		stop := 29 + int(binary.BigEndian.Uint32(blob[25:29]))
+		if !strings.Contains(inspection, hex.EncodeToString(h[:])) || !strings.Contains(inspection, hex.EncodeToString(blob[start:min(start+64, stop)])) {
+			t.Fatal("incorrect comparison", cipher)
+		}
+	}
 	next := "kata-sandi-pengganti"
 	for round := 0; round < 2; round++ {
 		for _, cipher := range lac.AppCiphers {
@@ -179,6 +202,7 @@ func TestPythonMigrationAndDownloads(t *testing.T) {
 	data[len(data)-1] ^= 1
 	check(t, os.WriteFile(path, data, 0600))
 	owner.get("/download/"+item+"/rc4", 422)
+	owner.get("/inspect/"+item, 422)
 }
 func TestMetricsRetentionAndSession(t *testing.T) {
 	for _, method := range []string{"delete", "withdraw", "expire"} {
@@ -238,48 +262,19 @@ func TestMetricsRetentionAndSession(t *testing.T) {
 		})
 	}
 }
-func TestCSRFSessionAndBenchmark(t *testing.T) {
+func TestCSRFSessionAndAnalytics(t *testing.T) {
 	s := fixture(t)
 	b := s.client(t)
 	res, err := b.client.PostForm(s.url+"/login", url.Values{})
 	b.read(res, err, 403)
 	b.login("legacy.student", oldPass, 303)
-	b.post("/analytics", "/analytics/benchmark", url.Values{"mode": {"quick"}}, 303)
-	b.post("/analytics", "/analytics/benchmark", url.Values{"mode": {"full"}}, 409)
-	deadline := time.Now().Add(2 * time.Minute)
-	for {
-		var data struct{ Run, Last *runInfo }
-		check(t, json.Unmarshal(b.get("/analytics/data", 200), &data))
-		if data.Run.State == "done" {
-			if data.Last == nil || data.Last.Result.Samples != 3 || len(data.Last.Result.Rows) != 24 || data.Run.Progress != 100 {
-				t.Fatal(data)
-			}
-			break
-		}
-		if data.Run.State != "running" || time.Now().After(deadline) {
-			t.Fatal(data.Run)
-		}
-		time.Sleep(60 * time.Millisecond)
-	}
+	b.get("/analytics/data", 200)
 	s.mu.Lock()
 	for _, v := range s.sessions {
 		v.seen = time.Now().Add(-16 * time.Minute)
 	}
 	s.mu.Unlock()
 	b.get("/analytics", 303)
-}
-
-func TestFullBenchmark(t *testing.T) {
-	if os.Getenv("LABPASS_TEST_FULL") != "1" {
-		t.Skip("set LABPASS_TEST_FULL=1 to run the 100 MiB benchmark")
-	}
-	var progress int
-	result, err := benchmark("full", func(p int) error { progress = p; return nil })
-	check(t, err)
-	if progress != 100 || result.Samples != 10 || len(result.Rows) != 48 ||
-		result.Rows[len(result.Rows)-1].Bytes != lac.MaxSize {
-		t.Fatal("incomplete full benchmark")
-	}
 }
 
 func TestFailedUploadAndCleanupRecovery(t *testing.T) {

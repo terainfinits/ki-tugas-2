@@ -82,6 +82,10 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, view string, p p
 	}
 	p["CSRF"] = s.token(r, nonce)
 	p["View"] = view
+	if status, ok := p["Status"].(int); ok {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(status)
+	}
 	return s.tpl.ExecuteTemplate(w, "layout", p)
 }
 func (s *server) csrf(r *http.Request, value string) error {
@@ -194,7 +198,11 @@ func (s *server) route(fn handler, private bool) http.HandlerFunc {
 			var p problem
 			switch {
 			case errors.As(err, &p):
-				http.Error(w, p.message, p.status)
+				if r.URL.Path == "/login" || r.URL.Path == "/register" {
+					_ = s.render(w, r, strings.TrimPrefix(r.URL.Path, "/"), page{"Error": p.message, "Status": p.status, "Username": field(r, "username"), "Age": field(r, "age_confirmed") == "yes", "Consent": field(r, "consent") == "yes"})
+				} else {
+					http.Error(w, p.message, p.status)
+				}
 			case errors.Is(err, sql.ErrNoRows), errors.Is(err, os.ErrNotExist):
 				http.Error(w, "Berkas tidak ditemukan.", 404)
 			default:
@@ -207,7 +215,7 @@ func (s *server) route(fn handler, private bool) http.HandlerFunc {
 func (s *server) routes() http.Handler {
 	m := http.NewServeMux()
 	assets, _ := fs.Sub(web, "web")
-	for _, name := range []string{"portal.css", "dashboard.js", "analytics.js"} {
+	for _, name := range []string{"forms.js", "inspect.js", "portal.css", "dashboard.js", "analytics.js"} {
 		m.Handle("GET /assets/"+name, http.StripPrefix("/assets/", http.FileServer(http.FS(assets))))
 	}
 	for _, path := range []string{"/register", "/login", "/profile", "/change-password", "/withdraw-consent"} {
@@ -219,7 +227,7 @@ func (s *server) routes() http.Handler {
 		"GET /{$}": s.dashboard, "GET /dashboard": s.dashboard, "POST /upload": s.upload,
 		"GET /download/{id}/{cipher}": s.download, "GET /download/{id}/{cipher}/encrypted": s.download,
 		"POST /delete/{id}": s.deleteItem, "POST /logout": s.account,
-		"GET /analytics": s.analytics, "GET /analytics/data": s.analyticsData, "POST /analytics/benchmark": s.runBenchmark,
+		"GET /analytics": s.analytics, "GET /analytics/data": s.analyticsData, "GET /inspect/{id}": s.inspect, "GET /inspect/{id}/{cipher}/raster.png": s.raster, "GET /profile/encrypted": s.profileBlob,
 	} {
 		m.HandleFunc(pattern, s.route(fn, true))
 	}

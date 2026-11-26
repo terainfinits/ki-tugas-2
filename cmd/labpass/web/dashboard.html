@@ -68,7 +68,7 @@
             </select>
           </td>
           <td>
-            <div class="download">
+            <div class="download"><a href="/inspect/{{.ID}}">Lihat &amp; bandingkan</a><button type="button" data-stats>Statistik</button><div class="file-stats" hidden></div>
               <a data-original href="/download/{{.ID}}/aes-gcm">Unduh file asli</a>
               <a data-encrypted href="/download/{{.ID}}/aes-gcm/encrypted">Unduh file terenkripsi (.enc)</a>
             </div>
@@ -87,5 +87,5 @@
   <p>Belum ada berkas tersimpan.</p>
   {{end}}</section>
 <script defer src="/assets/dashboard.js">
-</script>
+</script><script defer src="/assets/inspect.js"></script>
 {{end}}

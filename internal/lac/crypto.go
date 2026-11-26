@@ -226,39 +226,71 @@ func (x *codec) open(h, body, tag []byte, index uint32) ([]byte, error) {
 	}
 	return plain[:len(plain)-pad], nil
 }
-func Decrypt(blob, secret []byte, c Context) ([]byte, error) {
-	if len(blob) < 20 || string(blob[:4]) != "LAC1" {
-		return nil, ErrIntegrity
+
+// Walk verifies each chunk and supplies its plaintext and ciphertext payload.
+// Offset identifies the first payload byte in the original stream.
+func Walk(r io.Reader, secret []byte, c Context, visit func(plain, payload []byte, offset int64) error) error {
+	var prefix [20]byte
+	if _, err := io.ReadFull(r, prefix[:]); err != nil || string(prefix[:4]) != "LAC1" {
+		return ErrIntegrity
 	}
-	x, err := newCodec(c, secret, blob[4:20])
+	x, err := newCodec(c, secret, prefix[4:])
 	if err != nil {
-		return nil, err
+		return err
 	}
-	input := blob[20:]
 	tagSize := 32
 	if x.aead != nil {
 		tagSize = 16
 	}
-	out := make([]byte, 0, len(input))
-	for i := uint32(0); len(input) >= 9+tagSize; i++ {
-		h := input[:9]
+	buffer := make([]byte, 0)
+	offset := int64(len(prefix))
+	for i := uint32(0); ; i++ {
+		var h [9]byte
+		if _, err = io.ReadFull(r, h[:]); err != nil {
+			return ErrIntegrity
+		}
 		n := int64(binary.BigEndian.Uint32(h[5:]))
-		input = input[9:]
-		if binary.BigEndian.Uint32(h) != i || h[4] > 1 || n > Chunk+32 || n > int64(len(input)-tagSize) {
-			return nil, ErrIntegrity
+		if binary.BigEndian.Uint32(h[:]) != i || h[4] > 1 || n > Chunk+32 {
+			return ErrIntegrity
 		}
-		plain, err := x.open(h, input[:n], input[n:n+int64(tagSize)], i)
+		size := int(n) + tagSize
+		if cap(buffer) < size {
+			buffer = make([]byte, size)
+		}
+		buffer = buffer[:size]
+		if _, err = io.ReadFull(r, buffer); err != nil {
+			return ErrIntegrity
+		}
+		body := buffer[:n]
+		plain, err := x.open(h[:], body, buffer[n:], i)
 		if err != nil || len(plain) > Chunk || (h[4] == 0 && len(plain) != Chunk) {
-			return nil, ErrIntegrity
+			return ErrIntegrity
 		}
-		out = append(out, plain...)
-		input = input[n+int64(tagSize):]
+		skip := 0
+		switch c.Cipher {
+		case "des-cbc":
+			skip = des.BlockSize
+		case "aes-cbc":
+			skip = aes.BlockSize
+		}
+		if err = visit(plain, body[skip:], offset+9+int64(skip)); err != nil {
+			return err
+		}
+		offset += int64(9 + size)
 		if h[4] == 1 {
-			if len(input) != 0 {
-				return nil, ErrIntegrity
+			var tail [1]byte
+			if _, err = io.ReadFull(r, tail[:]); err != io.EOF {
+				return ErrIntegrity
 			}
-			return out, nil
+			return nil
 		}
 	}
-	return nil, ErrIntegrity
+}
+func Decrypt(blob, secret []byte, c Context) ([]byte, error) {
+	var out bytes.Buffer
+	err := Walk(bytes.NewReader(blob), secret, c, func(plain, payload []byte, offset int64) error { _, err := out.Write(plain); return err })
+	if err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
